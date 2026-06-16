@@ -25,6 +25,12 @@ export function formatDate(iso) {
   return `${d}/${m}/${y}`;
 }
 
+// Montant en euros au format FR (ex. « 1 234,56 € »).
+const EUR = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+export function formatEUR(n) {
+  return EUR.format(n || 0);
+}
+
 export function exportName(summary, ext) {
   const a = summary.from || 'debut';
   const b = summary.to || 'fin';

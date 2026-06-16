@@ -5,6 +5,7 @@ import Login from '@/pages/Login';
 import Addresses from '@/pages/Addresses';
 import Trips from '@/pages/Trips';
 import Report from '@/pages/Report';
+import Profile from '@/pages/Profile';
 
 function Protected({ children }) {
   const { user } = useAuth();
@@ -27,6 +28,7 @@ export default function App() {
         <Route path="/trajets" element={<Trips />} />
         <Route path="/adresses" element={<Addresses />} />
         <Route path="/rapport" element={<Report />} />
+        <Route path="/profil" element={<Profile />} />
       </Route>
       <Route path="*" element={<Navigate to={user ? '/trajets' : '/connexion'} replace />} />
     </Routes>

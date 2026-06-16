@@ -8,6 +8,7 @@ const links = [
   { to: '/trajets', label: 'Trajets', icon: Route },
   { to: '/adresses', label: 'Adresses', icon: MapPin },
   { to: '/rapport', label: 'Rapport', icon: BarChart3 },
+  { to: '/profil', label: 'Mon véhicule', icon: Car },
 ];
 
 export default function Layout() {

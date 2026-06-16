@@ -28,6 +28,10 @@ function formatDate(iso) {
   return `${d}/${m}/${y}`;
 }
 
+function formatEUR(n) {
+  return (n || 0).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+}
+
 function MonthRow({ month }) {
   const [open, setOpen] = useState(false);
 
@@ -41,7 +45,10 @@ function MonthRow({ month }) {
             <div className="text-sm text-muted-foreground">{month.trip_count} trajet(s)</div>
           </div>
         </div>
-        <div className="text-xl font-bold">{month.total_km.toFixed(1)} km</div>
+        <div className="text-right">
+          <div className="text-xl font-bold">{formatEUR(month.total_indemnity)}</div>
+          <div className="text-xs text-muted-foreground">{month.total_km.toFixed(1)} km</div>
+        </div>
       </button>
       {open && (
         <CardContent className="border-t pt-4">
@@ -51,6 +58,7 @@ function MonthRow({ month }) {
                 <TableHead className="w-28">Date</TableHead>
                 <TableHead>Trajet</TableHead>
                 <TableHead className="text-right">Distance</TableHead>
+                <TableHead className="text-right">Indemnité</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -67,6 +75,7 @@ function MonthRow({ month }) {
                     {t.notes && <div className="text-xs text-muted-foreground">{t.notes}</div>}
                   </TableCell>
                   <TableCell className="text-right font-medium">{t.distance_km.toFixed(1)} km</TableCell>
+                  <TableCell className="text-right font-medium">{formatEUR(t.indemnity)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -78,7 +87,7 @@ function MonthRow({ month }) {
 }
 
 export default function Report() {
-  const [summary, setSummary] = useState({ months: [], total_km: 0, trip_count: 0 });
+  const [summary, setSummary] = useState({ months: [], total_km: 0, total_indemnity: 0, trip_count: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [from, setFrom] = useState('');
@@ -177,13 +186,29 @@ export default function Report() {
             </CardTitle>
             <CardDescription>
               {hasFilter ? 'Période filtrée' : 'Toutes périodes'} — {summary.months.length} mois avec activité
+              {summary.profile && (
+                <>
+                  {' · '}
+                  <a href="/profil" className="underline hover:text-foreground">
+                    {summary.profile.label}
+                  </a>
+                </>
+              )}
             </CardDescription>
           </div>
           <div className="text-right">
-            <div className="text-2xl font-bold">{summary.total_km.toFixed(1)} km</div>
-            <div className="text-xs text-muted-foreground">{summary.trip_count} trajet(s)</div>
+            <div className="text-2xl font-bold">{formatEUR(summary.total_indemnity)}</div>
+            <div className="text-xs text-muted-foreground">
+              {summary.total_km.toFixed(1)} km — {summary.trip_count} trajet(s)
+            </div>
           </div>
         </CardHeader>
+        <CardContent className="pt-0">
+          <p className="text-xs text-muted-foreground">
+            Indemnité calculée au barème fiscal selon le cumul annuel de kilomètres, puis
+            ventilée au prorata sur chaque trajet.
+          </p>
+        </CardContent>
       </Card>
 
       {loading ? (

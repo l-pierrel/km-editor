@@ -61,4 +61,15 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_trips_user ON trips(user_id);
 `);
 
+// Migration additive : profil véhicule sur users (barème kilométrique). On ajoute
+// uniquement les colonnes manquantes — JAMAIS de DROP/recréation — pour préserver
+// les comptes et trajets existants.
+const userColumns = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+const addColumn = (name, ddl) => {
+  if (!userColumns.has(name)) db.exec(`ALTER TABLE users ADD COLUMN ${ddl};`);
+};
+addColumn('vehicle_category', "vehicle_category TEXT NOT NULL DEFAULT 'car'"); // 'car' | 'motorcycle' | 'moped'
+addColumn('fiscal_power', 'fiscal_power INTEGER NOT NULL DEFAULT 5'); // CV fiscaux (ignoré pour 'moped')
+addColumn('electric', 'electric INTEGER NOT NULL DEFAULT 0'); // 100 % électrique → majoration +20 %
+
 export default db;

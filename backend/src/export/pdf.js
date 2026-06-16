@@ -1,13 +1,14 @@
 import PDFDocument from 'pdfkit';
-import { periodLabel, monthLabel, formatDate, exportName, chronologicalMonths } from './common.js';
+import { periodLabel, monthLabel, formatDate, exportName, chronologicalMonths, formatEUR } from './common.js';
 
 // Colonnes du tableau (A4, marges 40 → zone utile 40..555)
 const COLS = [
-  { key: 'date', label: 'Date', x: 40, w: 60, align: 'left' },
-  { key: 'from', label: 'Départ', x: 102, w: 150, align: 'left' },
-  { key: 'to', label: 'Destination', x: 254, w: 150, align: 'left' },
-  { key: 'type', label: 'Type', x: 406, w: 80, align: 'left' },
-  { key: 'km', label: 'Km', x: 488, w: 67, align: 'right' },
+  { key: 'date', label: 'Date', x: 40, w: 55, align: 'left' },
+  { key: 'from', label: 'Départ', x: 97, w: 130, align: 'left' },
+  { key: 'to', label: 'Destination', x: 229, w: 130, align: 'left' },
+  { key: 'type', label: 'Type', x: 361, w: 70, align: 'left' },
+  { key: 'km', label: 'Km', x: 433, w: 52, align: 'right' },
+  { key: 'indemnity', label: 'Indemnité', x: 487, w: 68, align: 'right' },
 ];
 const LEFT = 40;
 const RIGHT = 555;
@@ -26,7 +27,10 @@ export function buildPdf(res, summary) {
   doc.fontSize(10).fillColor('#555');
   doc.text(`Période : ${periodLabel(summary.from, summary.to)}`);
   if (summary.email) doc.text(`Établi par : ${summary.email}`);
-  doc.text(`Total : ${summary.total_km.toFixed(1)} km — ${summary.trip_count} trajet(s)`);
+  if (summary.profile) doc.text(`Véhicule : ${summary.profile.label} — barème kilométrique`);
+  doc.text(
+    `Total : ${summary.total_km.toFixed(1)} km — ${summary.trip_count} trajet(s) — ${formatEUR(summary.total_indemnity)}`,
+  );
   doc.moveDown(0.8);
   doc.fillColor('#000');
 
@@ -67,7 +71,7 @@ export function buildPdf(res, summary) {
     ensureSpace(40);
     doc.moveDown(0.3);
     doc.fontSize(12).font('Helvetica-Bold').fillColor('#111')
-      .text(`${capitalize(monthLabel(m.month))} — ${m.total_km.toFixed(1)} km`);
+      .text(`${capitalize(monthLabel(m.month))} — ${m.total_km.toFixed(1)} km — ${formatEUR(m.total_indemnity)}`);
     doc.font('Helvetica').fillColor('#000');
     doc.moveDown(0.2);
 
@@ -79,6 +83,7 @@ export function buildPdf(res, summary) {
         to: t.destination_alias,
         type: t.round_trip ? 'Aller-retour' : 'Aller simple',
         km: t.distance_km.toFixed(1),
+        indemnity: formatEUR(t.indemnity),
       });
     }
     // Sous-total du mois
@@ -86,11 +91,11 @@ export function buildPdf(res, summary) {
     doc.moveTo(LEFT, y).lineTo(RIGHT, y).strokeColor('#cccccc').stroke();
     doc.y = y + 3;
     doc.fontSize(9).font('Helvetica-Bold');
-    doc.text(`Sous-total ${m.trip_count} trajet(s)`, COLS[1].x, doc.y, { width: 300 });
-    doc.text(`${m.total_km.toFixed(1)} km`, COLS[4].x, doc.y - doc.currentLineHeight(), {
-      width: COLS[4].w,
-      align: 'right',
-    });
+    const subY = doc.y;
+    doc.text(`Sous-total ${m.trip_count} trajet(s)`, COLS[1].x, subY, { width: 220 });
+    doc.text(`${m.total_km.toFixed(1)} km`, COLS[4].x, subY, { width: COLS[4].w, align: 'right' });
+    doc.text(formatEUR(m.total_indemnity), COLS[5].x, subY, { width: COLS[5].w, align: 'right' });
+    doc.y = subY + doc.currentLineHeight();
     doc.font('Helvetica');
     doc.moveDown(0.5);
   }
