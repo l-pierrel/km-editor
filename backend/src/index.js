@@ -7,6 +7,7 @@ import addressRoutes from './routes/addresses.js';
 import tripRoutes from './routes/trips.js';
 import reportRoutes from './routes/reports.js';
 import profileRoutes from './routes/profile.js';
+import expenseRoutes from './routes/expenses.js';
 
 const app = express();
 app.use(cors());
@@ -19,6 +20,7 @@ app.use('/api/addresses', authRequired, addressRoutes);
 app.use('/api/trips', authRequired, tripRoutes);
 app.use('/api/reports', authRequired, reportRoutes);
 app.use('/api/profile', authRequired, profileRoutes);
+app.use('/api/expenses', authRequired, expenseRoutes);
 
 // Middleware d'erreur : renvoie un 500 JSON propre (utilisé par les routes async).
 app.use((err, _req, res, _next) => {

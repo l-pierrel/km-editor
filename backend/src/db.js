@@ -57,8 +57,22 @@ db.exec(`
     FOREIGN KEY (destination_id) REFERENCES addresses(id)
   );
 
+  CREATE TABLE IF NOT EXISTS expenses (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL,
+    justif_no  INTEGER NOT NULL,
+    date       TEXT NOT NULL,
+    label      TEXT NOT NULL,
+    type       TEXT NOT NULL,
+    amount_ttc REAL NOT NULL,
+    amount_tva REAL NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
   CREATE INDEX IF NOT EXISTS idx_addresses_user ON addresses(user_id);
   CREATE INDEX IF NOT EXISTS idx_trips_user ON trips(user_id);
+  CREATE INDEX IF NOT EXISTS idx_expenses_user_date ON expenses(user_id, date);
 `);
 
 // Migration additive : profil véhicule sur users (barème kilométrique). On ajoute
@@ -71,5 +85,6 @@ const addColumn = (name, ddl) => {
 addColumn('vehicle_category', "vehicle_category TEXT NOT NULL DEFAULT 'car'"); // 'car' | 'motorcycle' | 'moped'
 addColumn('fiscal_power', 'fiscal_power INTEGER NOT NULL DEFAULT 5'); // CV fiscaux (ignoré pour 'moped')
 addColumn('electric', 'electric INTEGER NOT NULL DEFAULT 0'); // 100 % électrique → majoration +20 %
+addColumn('company_name', "company_name TEXT NOT NULL DEFAULT ''"); // en-tête « Nom / société » des notes de frais
 
 export default db;
