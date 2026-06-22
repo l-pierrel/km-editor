@@ -35,6 +35,20 @@ export async function geocode(query) {
   return { lat, lon, display_name: feature.properties?.label };
 }
 
+// Suggestions d'adresses pour l'autocomplétion (BAN, mode autocomplete).
+// Renvoie une liste de libellés complets normalisés.
+export async function suggestAddresses(query, limit = 5) {
+  let data;
+  try {
+    data = await fetchJson(
+      `${GEOCODER}/search/?autocomplete=1&limit=${limit}&q=${encodeURIComponent(query)}`,
+    );
+  } catch (e) {
+    throw new Error(`Service de géocodage injoignable : ${e.message}`);
+  }
+  return (data.features || []).map((f) => f.properties?.label).filter(Boolean);
+}
+
 export async function routeDistanceKm(from, to) {
   const coords = `${from.lon},${from.lat};${to.lon},${to.lat}`;
   let data;

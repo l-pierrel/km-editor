@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -19,6 +19,10 @@ export default function Addresses() {
   const [label, setLabel] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [suggestions, setSuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  // Évite de relancer une recherche juste après avoir choisi une suggestion.
+  const skipNextSearch = useRef(false);
 
   async function load() {
     setLoading(true);
@@ -36,11 +40,48 @@ export default function Addresses() {
     load();
   }, []);
 
+  // Autocomplétion débouncée sur l'adresse saisie (ignorée hors dialogue).
+  useEffect(() => {
+    if (!dialogOpen) return;
+    if (skipNextSearch.current) {
+      skipNextSearch.current = false;
+      return;
+    }
+    const q = label.trim();
+    if (q.length < 3) {
+      setSuggestions([]);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const results = await api(`/addresses/search?q=${encodeURIComponent(q)}`, {
+          signal: controller.signal,
+        });
+        setSuggestions(results);
+        setShowSuggestions(true);
+      } catch {
+        // requête annulée ou service indisponible : on ignore
+      }
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [label, dialogOpen]);
+
+  function resetSuggestions() {
+    setSuggestions([]);
+    setShowSuggestions(false);
+    skipNextSearch.current = true;
+  }
+
   function openCreate() {
     setEditing(null);
     setAlias('');
     setLabel('');
     setFormError('');
+    resetSuggestions();
     setDialogOpen(true);
   }
 
@@ -49,7 +90,15 @@ export default function Addresses() {
     setAlias(addr.alias);
     setLabel(addr.label);
     setFormError('');
+    resetSuggestions();
     setDialogOpen(true);
+  }
+
+  function pickSuggestion(value) {
+    skipNextSearch.current = true;
+    setLabel(value);
+    setSuggestions([]);
+    setShowSuggestions(false);
   }
 
   async function handleSave(e) {
@@ -160,13 +209,38 @@ export default function Addresses() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="label">Adresse complète</Label>
-            <Input
-              id="label"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="12 rue de la Paix, 75002 Paris"
-              required
-            />
+            <div className="relative">
+              <Input
+                id="label"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
+                onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
+                placeholder="12 rue de la Paix, 75002 Paris"
+                autoComplete="off"
+                required
+              />
+              {showSuggestions && suggestions.length > 0 && (
+                <ul className="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-md border bg-popover py-1 shadow-md">
+                  {suggestions.map((s) => (
+                    <li key={s}>
+                      <button
+                        type="button"
+                        // onMouseDown : se déclenche avant le onBlur de l'input.
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          pickSuggestion(s);
+                        }}
+                        className="flex w-full items-start gap-2 px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground"
+                      >
+                        <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                        {s}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
           {formError && <p className="text-sm font-medium text-destructive">{formError}</p>}
           <div className="flex justify-end gap-2">

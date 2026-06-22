@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import db from '../db.js';
-import { geocode } from '../geo.js';
+import { geocode, suggestAddresses } from '../geo.js';
 import { asyncHandler } from '../asyncHandler.js';
 
 const router = Router();
@@ -9,6 +9,17 @@ router.get('/', (req, res) => {
   const rows = db.prepare('SELECT * FROM addresses WHERE user_id = ? ORDER BY alias COLLATE NOCASE').all(req.user.id);
   res.json(rows);
 });
+
+// Autocomplétion d'adresse (best-effort) : renvoie [] si le service est injoignable.
+router.get('/search', asyncHandler(async (req, res) => {
+  const q = (req.query.q || '').trim();
+  if (q.length < 3) return res.json([]);
+  try {
+    res.json(await suggestAddresses(q));
+  } catch {
+    res.json([]);
+  }
+}));
 
 router.post('/', asyncHandler(async (req, res) => {
   const { alias, label } = req.body || {};
