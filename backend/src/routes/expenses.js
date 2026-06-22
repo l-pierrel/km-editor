@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
+import ExcelJS from 'exceljs';
 import db from '../db.js';
 import { asyncHandler } from '../asyncHandler.js';
 import { EXPENSE_TYPES, EXPENSE_TYPE_SET } from '../expenseTypes.js';
@@ -91,6 +92,111 @@ function lineById(userId, id) {
   return db.prepare('SELECT * FROM expenses WHERE id = ? AND user_id = ?').get(id, userId);
 }
 
+// --- Import depuis un classeur Excel (gabarit « FICHIER NDF ») ---
+// Feuille 1 : mois en F1, en-tête « N° justif. » en colonne A, lignes en dessous.
+// Colonnes : A=n° justif., B=date, C=libellé, D=type, E=TTC, F=TVA (G=HT recalculé).
+
+// Une cellule date ExcelJS est un objet Date (minuit UTC) ; on en tire le mois/jour
+// via les composantes UTC pour éviter tout décalage de fuseau.
+function isoFromDate(v) {
+  if (!(v instanceof Date)) return null;
+  const y = v.getUTCFullYear();
+  const m = String(v.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(v.getUTCDate()).padStart(2, '0');
+  return { ym: `${y}-${m}`, ymd: `${y}-${m}-${d}` };
+}
+
+function cellMonth(v) {
+  const iso = isoFromDate(v);
+  if (iso) return iso.ym;
+  if (typeof v === 'string' && MONTH_RE.test(v.trim())) return v.trim();
+  return null;
+}
+
+function cellDate(v) {
+  const iso = isoFromDate(v);
+  if (iso) return iso.ymd;
+  if (typeof v === 'string' && DATE_RE.test(v.trim())) return v.trim();
+  return null;
+}
+
+// Nombre brut ou résultat d'une cellule à formule ({ result }) ; null si vide/non numérique.
+function cellNumber(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return v;
+  if (typeof v === 'object' && v.result !== undefined) v = v.result;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function cellText(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'object') return String(v.text ?? v.result ?? '').trim();
+  return String(v).trim();
+}
+
+const badRequest = (message) => Object.assign(new Error(message), { status: 400 });
+
+// Lit le classeur et insère les lignes valides du mois (F1). Ajoute à l'existant :
+// chaque ligne valide est insérée, les lignes en erreur sont collectées et renvoyées.
+async function importWorkbook(userId, buffer) {
+  const wb = new ExcelJS.Workbook();
+  try {
+    await wb.xlsx.load(buffer);
+  } catch {
+    throw badRequest('Fichier Excel illisible (.xlsx attendu)');
+  }
+  const ws = wb.worksheets[0];
+  if (!ws) throw badRequest('Classeur vide');
+
+  const month = cellMonth(ws.getCell('F1').value);
+  if (!month) throw badRequest('Mois introuvable en cellule F1 (date attendue)');
+
+  let headerRow = 0;
+  for (let r = 1; r <= Math.min(ws.rowCount, 20); r++) {
+    if (/^n°\s*justif/i.test(cellText(ws.getCell(r, 1).value))) {
+      headerRow = r;
+      break;
+    }
+  }
+  if (!headerRow) throw badRequest('En-tête « N° justif. » introuvable');
+
+  const insert = db.prepare(
+    'INSERT INTO expenses (user_id, justif_no, date, label, type, amount_ttc, amount_tva) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  );
+
+  const errors = [];
+  let imported = 0;
+  for (let r = headerRow + 1; r <= ws.rowCount; r++) {
+    const row = ws.getRow(r);
+    const date = cellDate(row.getCell(2).value);
+    const label = cellText(row.getCell(3).value);
+    const type = cellText(row.getCell(4).value);
+    const ttc = cellNumber(row.getCell(5).value);
+    const tva = cellNumber(row.getCell(6).value);
+
+    // Ligne de gabarit vide (n° pré-rempli mais rien de saisi) → ignorée silencieusement.
+    if (!date && !label && ttc === null) continue;
+
+    let reason;
+    if (!date) reason = 'Date invalide ou manquante (B)';
+    else if (date.slice(0, 7) !== month) reason = 'Date hors du mois de la note (F1)';
+    else if (ttc === null) reason = 'Montant TTC manquant (E)';
+    else reason = validateLine({ date, label, type, amount_ttc: ttc, amount_tva: tva ?? 0 });
+    if (reason) {
+      errors.push({ row: r, reason, date, label, type, amount_ttc: ttc, amount_tva: tva });
+      continue;
+    }
+
+    const fileNo = cellNumber(row.getCell(1).value);
+    const justif = Number.isInteger(fileNo) && fileNo > 0 ? fileNo : nextJustif(userId, month);
+    insert.run(userId, justif, date, label.trim(), type, ttc, tva ?? 0);
+    imported += 1;
+  }
+
+  return { month, imported, errors };
+}
+
 // Liste figée des types de frais (pour le menu déroulant).
 router.get('/types', (_req, res) => res.json(EXPENSE_TYPES));
 
@@ -115,6 +221,26 @@ router.get(
     if (format === 'xlsx') return await buildExpensesExcel(res, report);
     if (format === 'pdf') return buildExpensesPdf(res, report);
     return res.status(400).json({ error: 'Format non supporté (attendu : pdf ou xlsx)' });
+  }),
+);
+
+// Import d'un classeur Excel (gabarit « FICHIER NDF »). Le corps est le fichier brut
+// (Content-Type quelconque sauf application/json, sinon express.json() le capterait).
+// Réponse : { month, imported, errors:[{ row, reason, ... }] }.
+router.post(
+  '/import',
+  express.raw({ type: () => true, limit: '20mb' }),
+  asyncHandler(async (req, res) => {
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      return res.status(400).json({ error: 'Fichier manquant' });
+    }
+    try {
+      const result = await importWorkbook(req.user.id, req.body);
+      return res.status(201).json(result);
+    } catch (e) {
+      if (e.status === 400) return res.status(400).json({ error: e.message });
+      throw e;
+    }
   }),
 );
 

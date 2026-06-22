@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { api, downloadFile } from '@/lib/api';
+import { useEffect, useRef, useState } from 'react';
+import { api, downloadFile, uploadFile } from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Dialog } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ReceiptText, Plus, Trash2, Pencil, FileDown, FileSpreadsheet } from 'lucide-react';
+import { ReceiptText, Plus, Trash2, Pencil, FileDown, FileSpreadsheet, Upload } from 'lucide-react';
 
 function currentMonth() {
   return new Date().toISOString().slice(0, 7);
@@ -44,6 +44,10 @@ export default function Expenses() {
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+
+  const fileInput = useRef(null);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState(null);
 
   async function load() {
     setLoading(true);
@@ -142,6 +146,26 @@ export default function Expenses() {
     }
   }
 
+  async function handleImport(e) {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // permet de ré-importer le même fichier
+    if (!file) return;
+    setImporting(true);
+    setImportResult(null);
+    setError('');
+    try {
+      const result = await uploadFile('/expenses/import', file);
+      setImportResult(result);
+      // On bascule sur le mois importé (déduit de la cellule F1) pour voir les lignes.
+      if (result.month === month) await load();
+      else setMonth(result.month);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setImporting(false);
+    }
+  }
+
   const ht = Number(form.amount_ttc || 0) - Number(form.amount_tva || 0);
 
   return (
@@ -156,6 +180,17 @@ export default function Expenses() {
             <Label htmlFor="month">Mois</Label>
             <Input id="month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-44" />
           </div>
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            className="hidden"
+            onChange={handleImport}
+          />
+          <Button variant="outline" onClick={() => fileInput.current?.click()} disabled={importing}>
+            <Upload className="h-4 w-4" />
+            {importing ? 'Import…' : 'Importer un fichier'}
+          </Button>
           <Button onClick={openCreate}>
             <Plus className="h-4 w-4" />
             Ajouter une ligne
@@ -164,6 +199,55 @@ export default function Expenses() {
       </div>
 
       {error && <p className="text-sm font-medium text-destructive">{error}</p>}
+
+      {importResult && (
+        <Card>
+          <CardHeader className="flex flex-row items-start justify-between">
+            <div className="space-y-1">
+              <CardTitle className="text-base">
+                Import — {monthLabel(importResult.month)}
+              </CardTitle>
+              <CardDescription>
+                {importResult.imported} ligne(s) ajoutée(s)
+                {importResult.errors.length > 0
+                  ? ` — ${importResult.errors.length} ligne(s) ignorée(s)`
+                  : ' — aucune ligne ignorée'}
+              </CardDescription>
+            </div>
+            <Button variant="ghost" size="sm" onClick={() => setImportResult(null)}>
+              Fermer
+            </Button>
+          </CardHeader>
+          {importResult.errors.length > 0 && (
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-16">Ligne</TableHead>
+                    <TableHead>Motif</TableHead>
+                    <TableHead>Libellé</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead className="text-right">TTC</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {importResult.errors.map((err) => (
+                    <TableRow key={err.row}>
+                      <TableCell className="text-muted-foreground">{err.row}</TableCell>
+                      <TableCell className="font-medium text-destructive">{err.reason}</TableCell>
+                      <TableCell>{err.label || '—'}</TableCell>
+                      <TableCell>{err.type || '—'}</TableCell>
+                      <TableCell className="text-right">
+                        {err.amount_ttc == null ? '—' : formatEUR(err.amount_ttc)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          )}
+        </Card>
+      )}
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">

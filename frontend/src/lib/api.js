@@ -49,6 +49,38 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   return data;
 }
 
+// Envoie un fichier brut (binaire) en POST avec le jeton ; la réponse JSON est
+// normalisée comme api(). Content-Type ≠ application/json pour que le middleware
+// express.json() laisse passer le corps jusqu'à la route d'import.
+export async function uploadFile(path, file) {
+  const headers = { 'Content-Type': 'application/octet-stream' };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetch(`/api${path}`, { method: 'POST', headers, body: file });
+
+  let data = null;
+  const text = await res.text();
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { error: text };
+    }
+  }
+
+  if (!res.ok) {
+    if (res.status === 401 && token) {
+      setToken(null);
+      if (window.location.pathname !== '/connexion') window.location.href = '/connexion';
+    }
+    const error = new Error(data?.error || `Erreur ${res.status}`);
+    error.status = res.status;
+    throw error;
+  }
+  return data;
+}
+
 // Télécharge un fichier binaire (export PDF/Excel) en transmettant le jeton,
 // puis déclenche l'enregistrement côté navigateur.
 export async function downloadFile(path) {
